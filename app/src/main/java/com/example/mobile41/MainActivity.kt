@@ -4,22 +4,19 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Button
 import android.widget.EditText
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomnavigation.BottomNavigationView
 
 class MainActivity : AppCompatActivity() {
 
     private val catalog = DishCatalog()
-
-    private lateinit var etName: EditText
-    private lateinit var etCalories: EditText
-    private lateinit var etIngredients: EditText
-    private lateinit var etDescription: EditText
-    private lateinit var etIndex: EditText
-    private lateinit var tvCatalog: TextView
+    private lateinit var adapter: DishAdapter
 
     private val detailLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -27,8 +24,9 @@ class MainActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) {
             val index = result.data?.getIntExtra("index", -1) ?: -1
             val note = result.data?.getStringExtra("note") ?: ""
-            catalog.get(index)?.note = note
-            tvCatalog.text = catalog.format()
+            val dish = catalog.get(index) ?: return@registerForActivityResult
+            dish.note = note
+            adapter.notifyItemChanged(index)
         }
     }
 
@@ -36,15 +34,38 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        etName = findViewById(R.id.etName)
-        etCalories = findViewById(R.id.etCalories)
-        etIngredients = findViewById(R.id.etIngredients)
-        etDescription = findViewById(R.id.etDescription)
-        etIndex = findViewById(R.id.etIndex)
-        tvCatalog = findViewById(R.id.tvCatalog)
+        adapter = DishAdapter(
+            catalog.dishes,
+            onClick = { position -> openDish(position) },
+            onDelete = { position ->
+                catalog.removeAt(position)
+                adapter.notifyItemRemoved(position)
+            }
+        )
 
-        findViewById<Button>(R.id.btnAdd).setOnClickListener { addDish() }
-        findViewById<Button>(R.id.btnOpen).setOnClickListener { openDish() }
+        val recyclerView = findViewById<RecyclerView>(R.id.recyclerView)
+        recyclerView.layoutManager = GridLayoutManager(this, 3)
+        recyclerView.adapter = adapter
+
+        findViewById<Button>(R.id.btnAdd).setOnClickListener { showDishDialog(null) }
+
+        val swipeCallback = object : ItemTouchHelper.SimpleCallback(
+            0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
+        ) {
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ) = false
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                val position = viewHolder.bindingAdapterPosition
+                if (position == RecyclerView.NO_POSITION) return
+                adapter.notifyItemChanged(position)
+                showDishDialog(position)
+            }
+        }
+        ItemTouchHelper(swipeCallback).attachToRecyclerView(recyclerView)
 
         val bottomNav = findViewById<BottomNavigationView>(R.id.bottomNav)
         bottomNav.selectedItemId = R.id.nav_catalog
@@ -56,39 +77,54 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addDish() {
-        val ok = catalog.add(
-            etName.text.toString(),
-            etCalories.text.toString(),
-            etIngredients.text.toString(),
-            etDescription.text.toString()
-        )
-        if (ok) {
-            tvCatalog.text = catalog.format()
-            etName.text.clear()
-            etCalories.text.clear()
-            etIngredients.text.clear()
-            etDescription.text.clear()
-        } else {
-            Toast.makeText(this, "Введите название и целую калорийность ≥ 0", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun openDish() {
-        val index = (etIndex.text.toString().toIntOrNull() ?: 0) - 1
-        val dish = catalog.get(index)
-        if (dish == null) {
-            Toast.makeText(this, "Блюдо с таким номером не найдено", Toast.LENGTH_SHORT).show()
-            return
-        }
-
+    private fun openDish(position: Int) {
+        val dish = catalog.get(position) ?: return
         val intent = Intent(this, DetailActivity::class.java)
-            .putExtra("index", index)
+            .putExtra("index", position)
             .putExtra("name", dish.name)
             .putExtra("calories", dish.calories)
             .putExtra("ingredients", dish.ingredients)
             .putExtra("description", dish.description)
             .putExtra("note", dish.note)
         detailLauncher.launch(intent)
+    }
+
+    private fun showDishDialog(position: Int?) {
+        val view = layoutInflater.inflate(R.layout.dialog_dish, null)
+        val etName = view.findViewById<EditText>(R.id.etName)
+        val etCalories = view.findViewById<EditText>(R.id.etCalories)
+        val etIngredients = view.findViewById<EditText>(R.id.etIngredients)
+        val etDescription = view.findViewById<EditText>(R.id.etDescription)
+
+        if (position != null) {
+            val dish = catalog.dishes[position]
+            etName.setText(dish.name)
+            etCalories.setText(dish.calories.toString())
+            etIngredients.setText(dish.ingredients)
+            etDescription.setText(dish.description)
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(if (position == null) "Новое блюдо" else "Редактирование блюда")
+            .setView(view)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val name = etName.text.toString()
+                val calories = etCalories.text.toString()
+                val ingredients = etIngredients.text.toString()
+                val description = etDescription.text.toString()
+
+                val ok = if (position == null) {
+                    catalog.add(name, calories, ingredients, description)
+                        .also { if (it) adapter.notifyItemInserted(catalog.dishes.size - 1) }
+                } else {
+                    catalog.update(position, name, calories, ingredients, description)
+                        .also { if (it) adapter.notifyItemChanged(position) }
+                }
+                if (!ok) {
+                    Toast.makeText(this, "Введите название и целую калорийность ≥ 0", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 }

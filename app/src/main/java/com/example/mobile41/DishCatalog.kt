@@ -18,16 +18,21 @@ class DishCatalog {
         return true
     }
 
+    fun update(index: Int, name: String, caloriesText: String, ingredients: String, description: String): Boolean {
+        val calories = caloriesText.trim().toIntOrNull()
+        if (index !in dishes.indices || name.isBlank() || calories == null || calories < 0) return false
+        dishes[index] = dishes[index].copy(
+            name = name.trim(),
+            calories = calories,
+            ingredients = ingredients.trim(),
+            description = description.trim()
+        )
+        return true
+    }
+
     fun get(index: Int): Dish? = dishes.getOrNull(index)
 
-    fun format(): String =
-        if (dishes.isEmpty()) "Каталог пока пуст"
-        else dishes.mapIndexed { i, d ->
-            "${i + 1}. ${d.name}\n" +
-                    "   Калорийность: ${d.calories} ккал/100 г\n" +
-                    "   Состав: ${d.ingredients.ifEmpty { "—" }}\n" +
-                    "   Описание: ${d.description.ifEmpty { "—" }}" +
-                    if (d.note.isNotEmpty()) "\n   Заметка: ${d.note}" else ""
-        }.joinToString("\n\n")
-
+    fun removeAt(index: Int) {
+        if (index in dishes.indices) dishes.removeAt(index)
+    }
 }
