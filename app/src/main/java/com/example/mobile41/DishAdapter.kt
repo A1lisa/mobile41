@@ -45,7 +45,7 @@ class DishAdapter(
             menu.add("Удалить").setOnMenuItemClickListener {
                 val pos = holder.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) onDelete(pos)
-                true
+                false
             }
         }
     }
