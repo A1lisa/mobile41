@@ -2,8 +2,10 @@ package com.example.mobile41
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.InputType
 import android.widget.Button
 import android.widget.EditText
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -17,6 +19,9 @@ class MainActivity : AppCompatActivity() {
 
     private val catalog = DishCatalog()
     private lateinit var adapter: DishAdapter
+    private lateinit var csv: CsvDishStorage
+    private lateinit var prefs: PrefsStorage
+    private lateinit var tvGoal: TextView
 
     private val detailLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -27,6 +32,7 @@ class MainActivity : AppCompatActivity() {
             val dish = catalog.get(index) ?: return@registerForActivityResult
             dish.note = note
             adapter.notifyItemChanged(index)
+            persist()
         }
     }
 
@@ -34,12 +40,20 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        csv = CsvDishStorage(this)
+        prefs = PrefsStorage(this)
+        catalog.dishes.addAll(csv.readAll())   // R: загрузка каталога при запуске
+
+        tvGoal = findViewById(R.id.tvGoal)
+        updateGoalText()
+
         adapter = DishAdapter(
             catalog.dishes,
             onClick = { position -> openDish(position) },
             onDelete = { position ->
                 catalog.removeAt(position)
                 adapter.notifyItemRemoved(position)
+                persist()
             }
         )
 
@@ -48,6 +62,10 @@ class MainActivity : AppCompatActivity() {
         recyclerView.adapter = adapter
 
         findViewById<Button>(R.id.btnAdd).setOnClickListener { showDishDialog(null) }
+        findViewById<Button>(R.id.btnGoal).setOnClickListener { showGoalDialog() }
+        findViewById<Button>(R.id.btnDiary).setOnClickListener {
+            startActivity(Intent(this, DiaryActivity::class.java))
+        }
 
         val swipeCallback = object : ItemTouchHelper.SimpleCallback(
             0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT
@@ -72,9 +90,19 @@ class MainActivity : AppCompatActivity() {
         bottomNav.setOnItemSelectedListener { item ->
             if (item.itemId == R.id.nav_about) {
                 startActivity(Intent(this, AboutActivity::class.java))
+                false
+            } else {
+                true
             }
-            true
         }
+    }
+
+    private fun persist() {
+        csv.saveAll(catalog.dishes)
+    }
+
+    private fun updateGoalText() {
+        tvGoal.text = "Дневная норма: ${prefs.readCalorieGoal()} ккал"
     }
 
     private fun openDish(position: Int) {
@@ -87,6 +115,32 @@ class MainActivity : AppCompatActivity() {
             .putExtra("description", dish.description)
             .putExtra("note", dish.note)
         detailLauncher.launch(intent)
+    }
+
+    private fun showGoalDialog() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "Пусто — сбросить на ${PrefsStorage.DEFAULT_GOAL}"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Дневная норма, ккал")
+            .setView(input)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isEmpty()) {
+                    prefs.clearCalorieGoal()
+                } else {
+                    val goal = text.toIntOrNull()
+                    if (goal == null || goal <= 0) {
+                        Toast.makeText(this, "Введите целое число больше 0", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                    prefs.saveCalorieGoal(goal)
+                }
+                updateGoalText()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     private fun showDishDialog(position: Int?) {
@@ -120,7 +174,9 @@ class MainActivity : AppCompatActivity() {
                     catalog.update(position, name, calories, ingredients, description)
                         .also { if (it) adapter.notifyItemChanged(position) }
                 }
-                if (!ok) {
+                if (ok) {
+                    persist()
+                } else {
                     Toast.makeText(this, "Введите название и целую калорийность ≥ 0", Toast.LENGTH_SHORT).show()
                 }
             }

@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.mobile41"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -33,6 +33,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/DEPENDENCIES", "META-INF/LICENSE*",
+                "META-INF/NOTICE*", "META-INF/LICENSE.txt"
+            )
+        }
+    }
 }
 
 dependencies {
@@ -47,4 +56,5 @@ dependencies {
 
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
+    implementation("org.apache.poi:poi:5.2.5")
 }
